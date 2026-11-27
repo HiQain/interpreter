@@ -1,0 +1,22 @@
+[
+  {"id":"ur01","direction":"ur-en","source":"مجھے سینے میں درد نہیں ہے۔","reference":"I do not have chest pain.","critical":["negation"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur02","direction":"ur-en","source":"مجھے پینسلین سے الرجی ہے۔","reference":"I am allergic to penicillin.","critical":["allergy","drug"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur03","direction":"ur-en","source":"میں روزانہ دو گولیاں لیتا ہوں۔","reference":"I take two tablets daily.","critical":["number","frequency"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur04","direction":"ur-en","source":"کیا آپ کو سانس لینے میں دشواری ہے؟","reference":"Do you have difficulty breathing?","critical":["symptom"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur05","direction":"ur-en","source":"مجھے تین دن سے بخار ہے۔","reference":"I have had a fever for three days.","critical":["duration","number"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur06","direction":"ur-en","source":"میں نے آج انسولین نہیں لی۔","reference":"I did not take insulin today.","critical":["negation","drug"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur07","direction":"ur-en","source":"میری شوگر ایک سو اسی ہے۔","reference":"My blood sugar is one hundred and eighty.","critical":["number"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur08","direction":"ur-en","source":"مجھے چکر آ رہے ہیں۔","reference":"I feel dizzy.","critical":["symptom"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur09","direction":"ur-en","source":"دوائی کھانے کے بعد لینی ہے۔","reference":"The medicine should be taken after food.","critical":["timing"],"review_status":"synthetic_unreviewed"},
+  {"id":"ur10","direction":"ur-en","source":"مجھے اس دوا سے کوئی الرجی نہیں ہے۔","reference":"I have no allergy to this medicine.","critical":["negation","allergy"],"review_status":"synthetic_unreviewed"},
+  {"id":"en01","direction":"en-ur","source":"Do not take another dose today.","reference":"آج مزید خوراک نہ لیں۔","critical":["negation","dose"],"review_status":"synthetic_unreviewed"},
+  {"id":"en02","direction":"en-ur","source":"Are you allergic to penicillin?","reference":"کیا آپ کو پینسلین سے الرجی ہے؟","critical":["allergy","drug"],"review_status":"synthetic_unreviewed"},
+  {"id":"en03","direction":"en-ur","source":"Take one tablet twice daily.","reference":"روزانہ دو بار ایک گولی لیں۔","critical":["dose","number","frequency"],"review_status":"synthetic_unreviewed"},
+  {"id":"en04","direction":"en-ur","source":"I have no shortness of breath.","reference":"مجھے سانس کی کمی نہیں ہے۔","critical":["negation","symptom"],"review_status":"synthetic_unreviewed"},
+  {"id":"en05","direction":"en-ur","source":"The fever began three days ago.","reference":"بخار تین دن پہلے شروع ہوا تھا۔","critical":["duration","number"],"review_status":"synthetic_unreviewed"},
+  {"id":"en06","direction":"en-ur","source":"Stop the medication and call your doctor if you develop a rash.","reference":"اگر خارش یا دانے نکلیں تو دوا بند کر کے اپنے ڈاکٹر کو فون کریں۔","critical":["instruction","drug"],"review_status":"synthetic_unreviewed"},
+  {"id":"en07","direction":"en-ur","source":"Have you taken insulin today?","reference":"کیا آپ نے آج انسولین لی ہے؟","critical":["drug","timing"],"review_status":"synthetic_unreviewed"},
+  {"id":"en08","direction":"en-ur","source":"Your blood pressure is one hundred twenty over eighty.","reference":"آپ کا بلڈ پریشر ایک سو بیس بٹا اسی ہے۔","critical":["number"],"review_status":"synthetic_unreviewed"},
+  {"id":"en09","direction":"en-ur","source":"Please repeat the dosage slowly.","reference":"براہ کرم خوراک دوبارہ آہستہ بتائیں۔","critical":["dose","instruction"],"review_status":"synthetic_unreviewed"},
+  {"id":"en10","direction":"en-ur","source":"I am not taking any antibiotics.","reference":"میں کوئی اینٹی بایوٹک نہیں لے رہا۔","critical":["negation","drug"],"review_status":"synthetic_unreviewed"}
+]

@@ -1,0 +1,47 @@
+services:
+  redis-clinical:
+    image: redis:7
+    container_name: meduno-clinical-redis
+    profiles: ["clinical-dev"]
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --save
+      - ""
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=16m
+    ports:
+      - "127.0.0.1:6381:6379"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    container_name: meduno-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    restart: always
+
+  postgres:
+    image: postgres:15
+    container_name: meduno-postgres
+    environment:
+      POSTGRES_USER: meduno
+      POSTGRES_PASSWORD: ${MEDUNO_POSTGRES_PASSWORD:?Set MEDUNO_POSTGRES_PASSWORD}
+      POSTGRES_DB: meduno_db
+    ports:
+      - "5432:5432"
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  redis_data:
+  postgres_data:

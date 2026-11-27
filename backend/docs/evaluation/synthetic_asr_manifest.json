@@ -1,0 +1,18 @@
+[
+  {
+    "id": "asr_ur01",
+    "direction": "ur-en",
+    "reference_transcript": "مجھے سینے میں درد نہیں ہے",
+    "audio_path": "synthetic_audio/ur01.wav",
+    "split": "development",
+    "origin": "synthetic"
+  },
+  {
+    "id": "asr_en01",
+    "direction": "en-ur",
+    "reference_transcript": "I am allergic to penicillin",
+    "audio_path": "synthetic_audio/en01.wav",
+    "split": "development",
+    "origin": "synthetic"
+  }
+]
