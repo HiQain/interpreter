@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import time
 from dataclasses import dataclass
 from typing import Mapping, Protocol, runtime_checkable
 
 from .events import EventType, InterpreterEvent
 from .orchestrator import DeliveryEnvelope
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class ConsentRequired(PermissionError):
@@ -124,6 +128,26 @@ class TelemetryRecorder:
         )
 
         await self.sink.record(metric)
+        # Stage timings only. Raw session and participant identifiers
+        # never reach operational logs, so the pseudonyms are omitted
+        # rather than logged alongside the durations.
+        LOGGER.info(
+            "pipeline %s seq=%d %s->%s "
+            "asr=%dms translation=%dms voice=%dms total=%dms "
+            "delivered=%s providers=%s/%s/%s",
+            metric.direction,
+            metric.sequence,
+            metric.source_language,
+            metric.target_language,
+            metric.asr_elapsed_ms,
+            metric.translation_elapsed_ms,
+            metric.voice_elapsed_ms,
+            metric.total_elapsed_ms,
+            metric.audio_delivered,
+            metric.asr_provider,
+            metric.translation_provider,
+            metric.voice_provider,
+        )
         return metric
 
     def _pseudonym(self, value: str) -> str:

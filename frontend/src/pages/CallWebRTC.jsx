@@ -61,10 +61,11 @@ const ECHO_TAIL_SECONDS = 0.25;
 const BARGE_IN_ACTIVATION_RMS = 0.06;
 const BARGE_IN_SUSTAIN_MS = 220;
 
-// The original speaker stays audible underneath the translation rather
-// than being silenced, and drops further while translated speech plays.
-const ORIGINAL_LISTENING_VOLUME = 0.25;
-const ORIGINAL_DUCKED_VOLUME = 0.05;
+// The original speaker is silenced while interpreting is on, so each
+// participant hears only their own language. Without interpreting the
+// original plays at full volume.
+const ORIGINAL_LISTENING_VOLUME = 0;
+const ORIGINAL_DUCKED_VOLUME = 0;
 
 function interpreterEndpoint() {
   const explicit = import.meta.env.VITE_INTERPRETER_V2_WS_URL;
