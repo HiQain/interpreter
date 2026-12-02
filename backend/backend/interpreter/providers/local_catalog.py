@@ -116,7 +116,7 @@ class PiperVoiceSettings:
     model_path: str
     config_path: str | None = None
     use_cuda: bool = False
-    length_scale: float = 1.25
+    length_scale: float = 1.0
     volume: float = 1.0
 
 

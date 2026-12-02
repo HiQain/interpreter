@@ -126,7 +126,7 @@ export default function CallWebRTC({
 
   const [rtlsStatus, setRtlsStatus] = useState("off");
 
-  const [jitterMs, setJitterMs] = useState(140);
+  const [jitterMs, setJitterMs] = useState(80);
   const [latency, setLatency] = useState(null);
 
   // Dialing. Joining the consultation makes you reachable; the call
