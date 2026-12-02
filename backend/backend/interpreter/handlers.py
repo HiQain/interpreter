@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import logging
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from .audio_limits import MAX_AUDIO_EVENT_BYTES, MAX_AUDIO_EVENT_BASE64_CHARS
 from .contracts import RequestContext, VoiceChunk
@@ -21,6 +22,8 @@ from .orchestrator import (
     VoiceChunkEnvelope,
 )
 
+
+LOGGER = logging.getLogger(__name__)
 
 MAX_CLINICAL_INPUT_AGE_SECONDS = 120.0
 
@@ -190,6 +193,12 @@ class PipelineEventHandler:
 
             for future in chunk_publish_futures:
                 await asyncio.wrap_future(future)
+
+            # Both delivery paths pass through here, so this is the one
+            # place every turn's stage timings exist. Identifiers are
+            # left out: durations are not clinical content, but session
+            # and participant ids are.
+            self._log_stage_timings(event, envelope)
 
             if streamed_chunks:
                 if last_chunk_envelope is None:
@@ -375,6 +384,28 @@ class PipelineEventHandler:
         )
 
         await self.transport.publish(self.output_stream, output)
+
+    @staticmethod
+    def _log_stage_timings(
+        event: InterpreterEvent,
+        envelope: Any,
+    ) -> None:
+        pipeline = getattr(envelope, "pipeline", None)
+        stages = getattr(pipeline, "stage_elapsed_ms", None)
+        if not isinstance(stages, Mapping):
+            return
+
+        LOGGER.info(
+            "pipeline %s seq=%s asr=%sms translation=%sms "
+            "voice=%sms total=%sms delivered=%s",
+            event.direction,
+            event.sequence,
+            stages.get("asr"),
+            stages.get("translation"),
+            stages.get("voice"),
+            getattr(pipeline, "total_elapsed_ms", None),
+            getattr(envelope, "deliverable", None),
+        )
 
     @staticmethod
     def _latency_marks(
