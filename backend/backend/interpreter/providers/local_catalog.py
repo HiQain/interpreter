@@ -599,7 +599,7 @@ def _parse_voices(
                         name=(
                             f"{language}.length_scale"
                         ),
-                        default=1.25,
+                        default=1.0,
                     ),
                     volume=_positive_float(
                         config.get("volume"),
@@ -637,7 +637,7 @@ def _parse_voices(
             length_scale=_positive_float(
                 environment.get("TTS_LENGTH_SCALE"),
                 name="TTS_LENGTH_SCALE",
-                default=1.25,
+                default=1.0,
             ),
             volume=_positive_float(
                 environment.get("TTS_VOLUME"),
