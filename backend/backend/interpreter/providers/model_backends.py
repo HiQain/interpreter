@@ -146,6 +146,159 @@ def _pcm_to_whisper_audio(
     return audio
 
 
+def _default_faster_whisper_loader(
+    model_name: str,
+    device: str,
+    download_root: str | None,
+    compute_type: str,
+):
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as error:
+        raise ModelDependencyError(
+            "Local faster-whisper requires faster-whisper"
+        ) from error
+
+    kwargs = {
+        "device": device,
+        "compute_type": compute_type,
+    }
+    if download_root:
+        kwargs["download_root"] = download_root
+
+    return WhisperModel(model_name, **kwargs)
+
+
+class LazyFasterWhisperBackend:
+    """CTranslate2 runtime for the same Whisper weights.
+
+    The decode options match LazyWhisperBackend so a deployment can
+    switch engines without changing what the model is asked to do. The
+    segment stream is collected into the mapping filter_speech_text
+    expects, so the hallucination filtering that openai-whisper output
+    goes through applies here unchanged.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_name: str = "large-v3",
+        device: str = "cpu",
+        download_root: str | None = None,
+        compute_type: str = "float16",
+        model_loader: Callable | None = None,
+        audio_converter: Callable = _pcm_to_whisper_audio,
+    ):
+        if not str(model_name).strip():
+            raise ValueError("model_name cannot be empty")
+        if not str(compute_type).strip():
+            raise ValueError("compute_type cannot be empty")
+
+        self.model_name = model_name
+        self.device = device
+        self.download_root = download_root
+        self.compute_type = compute_type
+        self.audio_converter = audio_converter
+        loader = model_loader or _default_faster_whisper_loader
+
+        self.resource = LazyResource(
+            lambda: loader(
+                model_name,
+                device,
+                download_root,
+                compute_type,
+            ),
+            resource_name=(
+                f"faster-whisper model {model_name}"
+            ),
+        )
+        self._inference_lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        return self.resource.loaded
+
+    def __call__(
+        self,
+        *,
+        pcm: bytes,
+        sample_rate: int,
+        channels: int,
+        language: str,
+        initial_prompt: str | None = None,
+    ) -> BackendSpeech:
+        audio = self.audio_converter(
+            pcm,
+            sample_rate,
+            channels,
+        )
+        model = self.resource.get()
+
+        transcribe_options = {
+            "language": language,
+            "task": "transcribe",
+            "temperature": 0.0,
+            "beam_size": 1,
+            "condition_on_previous_text": False,
+            "compression_ratio_threshold": 2.2,
+            "log_prob_threshold": -1.2,
+            "no_speech_threshold": 0.55,
+            # Segmentation already decided where speech starts and
+            # ends, so a second voice gate here would only clip it.
+            "vad_filter": False,
+        }
+        if initial_prompt:
+            transcribe_options["initial_prompt"] = initial_prompt
+
+        with self._inference_lock:
+            segments, info = model.transcribe(
+                audio,
+                **transcribe_options,
+            )
+            # transcribe returns a generator, so the inference has not
+            # actually run until it is consumed. Draining it inside the
+            # lock keeps one utterance per model at a time.
+            collected = [
+                {
+                    "text": str(
+                        getattr(segment, "text", "") or ""
+                    ),
+                    "no_speech_prob": float(
+                        getattr(segment, "no_speech_prob", 0.0)
+                        or 0.0
+                    ),
+                    "avg_logprob": float(
+                        getattr(segment, "avg_logprob", 0.0)
+                        or 0.0
+                    ),
+                    "compression_ratio": float(
+                        getattr(
+                            segment, "compression_ratio", 0.0
+                        )
+                        or 0.0
+                    ),
+                }
+                for segment in segments
+            ]
+
+        result = {
+            "text": "".join(
+                segment["text"] for segment in collected
+            ),
+            "segments": collected,
+        }
+
+        text = filter_speech_text(result)
+        detected = str(
+            getattr(info, "language", None) or language
+        )
+
+        return BackendSpeech(
+            text=text,
+            detected_language=detected,
+        )
+
+
 class LazyWhisperBackend:
     def __init__(
         self,

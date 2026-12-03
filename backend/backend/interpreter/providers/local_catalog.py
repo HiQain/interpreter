@@ -16,6 +16,7 @@ from interpreter.model_registry import (
 
 from .model_backends import (
     LazyIndicTrans2Backend,
+    LazyFasterWhisperBackend,
     LazyNLLBBackend,
     LazyParlerVoiceBackend,
     LazyPiperVoiceBackend,
@@ -124,6 +125,13 @@ class PiperVoiceSettings:
 # speaker came out sounding different from one turn to the next.
 DEFAULT_PARLER_SEED = 0
 
+# Both run the same Whisper weights; they differ only in the runtime
+# that executes them, so a deployment switches engines without changing
+# what the model is asked to transcribe.
+_LOCAL_ASR_PROVIDERS = frozenset(
+    {"local_whisper", "local_faster_whisper"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ParlerVoiceSettings:
@@ -150,6 +158,8 @@ class LocalModelSettings:
     voices: tuple[PiperVoiceSettings, ...]
     translation_models: tuple[TranslationModelSettings, ...] = ()
     parler_voices: tuple[ParlerVoiceSettings, ...] = ()
+    asr_provider: str = "local_whisper"
+    whisper_compute_type: str = "float16"
 
     @classmethod
     def from_env(
@@ -182,8 +192,25 @@ class LocalModelSettings:
             "MEDUNO_LOCAL_TRANSLATION_NUM_BEAMS",
             1,
         )
+        asr_provider = _value(
+            environment,
+            "MEDUNO_ASR_PROVIDER",
+            "local_whisper",
+        )
+        if asr_provider not in _LOCAL_ASR_PROVIDERS:
+            raise LocalModelConfigurationError(
+                "MEDUNO_ASR_PROVIDER must be one of "
+                + ", ".join(sorted(_LOCAL_ASR_PROVIDERS))
+            )
+        whisper_compute_type = _value(
+            environment,
+            "MEDUNO_LOCAL_WHISPER_COMPUTE_TYPE",
+            "float16",
+        )
 
         return cls(
+            asr_provider=asr_provider,
+            whisper_compute_type=whisper_compute_type,
             whisper_model=_value(
                 environment,
                 "MEDUNO_LOCAL_WHISPER_MODEL",
@@ -796,11 +823,19 @@ def build_local_model_catalog(
     if validate_files:
         validate_local_model_files(settings)
 
-    asr = LazyWhisperBackend(
-        model_name=settings.whisper_model,
-        device=settings.whisper_device,
-        download_root=settings.whisper_cache,
-    )
+    if settings.asr_provider == "local_faster_whisper":
+        asr = LazyFasterWhisperBackend(
+            model_name=settings.whisper_model,
+            device=settings.whisper_device,
+            download_root=settings.whisper_cache,
+            compute_type=settings.whisper_compute_type,
+        )
+    else:
+        asr = LazyWhisperBackend(
+            model_name=settings.whisper_model,
+            device=settings.whisper_device,
+            download_root=settings.whisper_cache,
+        )
     if not settings.translation_models:
         raise LocalModelConfigurationError(
             "At least one translation model is required"
@@ -850,6 +885,7 @@ def build_local_model_catalog(
 
     catalog = build_request_aware_catalog(
         asr_backend=asr,
+        asr_provider=settings.asr_provider,
         translation_backend=translation,
         voice_backends=voices,
         translation_provider=primary_translation.provider,

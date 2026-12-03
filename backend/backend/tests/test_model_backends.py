@@ -17,6 +17,7 @@ from interpreter.providers.model_backends import (
     normalize_parler_text,
     LazyResource,
     LazyWhisperBackend,
+    LazyFasterWhisperBackend,
     ModelInferenceError,
 )
 from interpreter.providers.request_aware import BackendAudio
@@ -32,6 +33,48 @@ class FakeWhisper:
             "text": "میرا نام شعیب ہے",
             "language": "ur",
         }
+
+
+class FakeFasterSegment:
+    def __init__(
+        self,
+        text,
+        *,
+        no_speech_prob=0.0,
+        avg_logprob=0.0,
+        compression_ratio=1.0,
+    ):
+        self.text = text
+        self.no_speech_prob = no_speech_prob
+        self.avg_logprob = avg_logprob
+        self.compression_ratio = compression_ratio
+
+
+class FakeFasterInfo:
+    def __init__(self, language="ur"):
+        self.language = language
+
+
+class FakeFasterWhisper:
+    def __init__(self, segments=None, language="ur"):
+        self.calls = []
+        self.drained = 0
+        self._segments = (
+            segments
+            if segments is not None
+            else [FakeFasterSegment("میرا نام شعیب ہے")]
+        )
+        self._language = language
+
+    def transcribe(self, audio, **kwargs):
+        self.calls.append((audio, kwargs))
+
+        def stream():
+            for segment in self._segments:
+                self.drained += 1
+                yield segment
+
+        return stream(), FakeFasterInfo(self._language)
 
 
 class FakeInputs(dict):
@@ -289,6 +332,165 @@ class ModelBackendTests(unittest.TestCase):
 
         self.assertEqual(loads, [1])
         self.assertEqual(len(model.calls), 2)
+
+    def test_faster_whisper_is_lazy_and_transcribes(self):
+        model = FakeFasterWhisper()
+        loads = []
+
+        backend = LazyFasterWhisperBackend(
+            model_name="large-v3",
+            device="cuda",
+            compute_type="float16",
+            model_loader=lambda *args: (
+                loads.append(args) or model
+            ),
+            audio_converter=lambda pcm, sr, channels: [0.1],
+        )
+
+        self.assertFalse(backend.loaded)
+
+        result = backend(
+            pcm=bytes([1, 0]),
+            sample_rate=48000,
+            channels=1,
+            language="ur",
+        )
+
+        self.assertTrue(backend.loaded)
+        self.assertEqual(
+            loads,
+            [("large-v3", "cuda", None, "float16")],
+        )
+        self.assertEqual(result.text, "میرا نام شعیب ہے")
+        self.assertEqual(result.detected_language, "ur")
+        # The generator must be consumed, or no inference ran.
+        self.assertEqual(model.drained, 1)
+
+    def test_faster_whisper_matches_whisper_decode_options(self):
+        model = FakeFasterWhisper()
+        backend = LazyFasterWhisperBackend(
+            model_loader=lambda *args: model,
+            audio_converter=lambda *args: [0.1],
+        )
+
+        backend(
+            pcm=bytes([1, 0]),
+            sample_rate=16000,
+            channels=1,
+            language="ur",
+        )
+
+        options = model.calls[0][1]
+        self.assertEqual(options["task"], "transcribe")
+        self.assertEqual(options["language"], "ur")
+        self.assertEqual(options["beam_size"], 1)
+        self.assertEqual(options["temperature"], 0.0)
+        self.assertFalse(options["condition_on_previous_text"])
+        # Segmentation already gated the audio.
+        self.assertFalse(options["vad_filter"])
+        self.assertNotIn("initial_prompt", options)
+
+    def test_faster_whisper_forwards_initial_prompt(self):
+        model = FakeFasterWhisper()
+        backend = LazyFasterWhisperBackend(
+            model_loader=lambda *args: model,
+            audio_converter=lambda *args: [0.1],
+        )
+
+        backend(
+            pcm=bytes([1, 0]),
+            sample_rate=16000,
+            channels=1,
+            language="ur",
+            initial_prompt="طبی مشاورت: شعیب احمد",
+        )
+
+        self.assertEqual(
+            model.calls[0][1]["initial_prompt"],
+            "طبی مشاورت: شعیب احمد",
+        )
+
+    def test_faster_whisper_filters_hallucinated_segments(self):
+        model = FakeFasterWhisper(
+            segments=[
+                FakeFasterSegment("اصل بات یہ ہے"),
+                # Filler on near-silence: the filter drops a
+                # segment only when the model both hears no voice
+                # and is unsure of what it wrote.
+                FakeFasterSegment(
+                    " شکریہ",
+                    no_speech_prob=0.95,
+                    avg_logprob=-1.5,
+                ),
+            ],
+        )
+        backend = LazyFasterWhisperBackend(
+            model_loader=lambda *args: model,
+            audio_converter=lambda *args: [0.1],
+        )
+
+        result = backend(
+            pcm=bytes([1, 0]),
+            sample_rate=16000,
+            channels=1,
+            language="ur",
+        )
+
+        self.assertEqual(result.text, "اصل بات یہ ہے")
+
+    def test_faster_whisper_keeps_quiet_but_confident_speech(self):
+        model = FakeFasterWhisper(
+            segments=[
+                # A softly spoken patient reads as low voice presence,
+                # but the model is confident in the words.
+                FakeFasterSegment(
+                    "مجھے درد ہو رہا ہے",
+                    no_speech_prob=0.9,
+                    avg_logprob=-0.2,
+                ),
+            ],
+        )
+        backend = LazyFasterWhisperBackend(
+            model_loader=lambda *args: model,
+            audio_converter=lambda *args: [0.1],
+        )
+
+        result = backend(
+            pcm=bytes([1, 0]),
+            sample_rate=16000,
+            channels=1,
+            language="ur",
+        )
+
+        self.assertEqual(result.text, "مجھے درد ہو رہا ہے")
+
+    def test_faster_whisper_model_is_reused(self):
+        model = FakeFasterWhisper()
+        loads = []
+
+        backend = LazyFasterWhisperBackend(
+            model_loader=lambda *args: (
+                loads.append(1) or model
+            ),
+            audio_converter=lambda *args: [0.1],
+        )
+
+        for language in ("ur", "en"):
+            backend(
+                pcm=bytes([1, 0]),
+                sample_rate=16000,
+                channels=1,
+                language=language,
+            )
+
+        self.assertEqual(loads, [1])
+        self.assertEqual(len(model.calls), 2)
+
+    def test_faster_whisper_rejects_empty_configuration(self):
+        with self.assertRaises(ValueError):
+            LazyFasterWhisperBackend(model_name="  ")
+        with self.assertRaises(ValueError):
+            LazyFasterWhisperBackend(compute_type=" ")
 
     def test_nllb_uses_request_language_pair(self):
         tokenizer = FakeTokenizer()

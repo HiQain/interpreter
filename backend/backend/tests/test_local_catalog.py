@@ -11,10 +11,15 @@ from interpreter.model_registry import (
     ModelTask,
     TranslationRouteSelector,
 )
-from interpreter.providers.model_backends import ParlerSubprocessSynthesizer
+from interpreter.providers.model_backends import (
+    LazyFasterWhisperBackend,
+    LazyWhisperBackend,
+    ParlerSubprocessSynthesizer,
+)
 from interpreter.providers.local_catalog import (
     LocalModelConfigurationError,
     LocalModelSettings,
+    TranslationModelSettings,
     build_local_model_catalog,
     build_translation_model_registry,
     validate_local_model_files,
@@ -276,6 +281,102 @@ class LocalCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_PIPER_VOICES_JSON = json.dumps(
+    {"ur": {"model": "/models/ur.onnx"}},
+)
+
+
+class LocalAsrProviderSelectionTests(unittest.TestCase):
+    """The two engines run the same weights, so only the runtime moves."""
+
+    def _settings(self, **overrides):
+        return LocalModelSettings(
+            whisper_model="large-v3",
+            whisper_device="cuda",
+            whisper_cache=None,
+            translation_model="facebook/nllb-200-distilled-600M",
+            translation_device="cuda",
+            translation_max_new_tokens=64,
+            translation_num_beams=1,
+            voices=(),
+            translation_models=(
+                TranslationModelSettings(
+                    provider="local_nllb",
+                    model=(
+                        "facebook/nllb-200-distilled-600M"
+                    ),
+                    language_provider="nllb",
+                    device="cuda",
+                    max_new_tokens=64,
+                    num_beams=1,
+                ),
+            ),
+            **overrides,
+        )
+
+    def test_default_provider_keeps_the_pytorch_engine(self):
+        catalog = build_local_model_catalog(
+            self._settings(),
+            validate_files=False,
+        )
+
+        self.assertIn("local_whisper", catalog.asr)
+        self.assertIsInstance(
+            catalog.asr["local_whisper"].backend,
+            LazyWhisperBackend,
+        )
+
+    def test_faster_whisper_provider_selects_ctranslate2(self):
+        catalog = build_local_model_catalog(
+            self._settings(
+                asr_provider="local_faster_whisper",
+                whisper_compute_type="int8_float16",
+            ),
+            validate_files=False,
+        )
+
+        self.assertIn("local_faster_whisper", catalog.asr)
+        backend = catalog.asr["local_faster_whisper"].backend
+        self.assertIsInstance(
+            backend,
+            LazyFasterWhisperBackend,
+        )
+        # Same weights, same device: only the runtime differs.
+        self.assertEqual(backend.model_name, "large-v3")
+        self.assertEqual(backend.device, "cuda")
+        self.assertEqual(
+            backend.compute_type,
+            "int8_float16",
+        )
+
+    def test_unknown_asr_provider_is_rejected(self):
+        with self.assertRaises(LocalModelConfigurationError):
+            LocalModelSettings.from_env(
+                {
+                    "MEDUNO_ASR_PROVIDER": "local_vosk",
+                    "MEDUNO_PIPER_VOICES_JSON": _PIPER_VOICES_JSON,
+                },
+            )
+
+    def test_provider_and_compute_type_read_from_environment(self):
+        settings = LocalModelSettings.from_env(
+            {
+                "MEDUNO_ASR_PROVIDER": "local_faster_whisper",
+                "MEDUNO_LOCAL_WHISPER_COMPUTE_TYPE": "float16",
+                "MEDUNO_PIPER_VOICES_JSON": _PIPER_VOICES_JSON,
+            },
+        )
+
+        self.assertEqual(
+            settings.asr_provider,
+            "local_faster_whisper",
+        )
+        self.assertEqual(
+            settings.whisper_compute_type,
+            "float16",
+        )
 
 
 class LocalTranslationModelConfigTests(unittest.TestCase):
