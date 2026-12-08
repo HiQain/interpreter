@@ -18,6 +18,7 @@ from .model_backends import (
     LazyIndicTrans2Backend,
     LazyFasterWhisperBackend,
     LazyNLLBBackend,
+    LazyTranslateGemmaBackend,
     LazyParlerVoiceBackend,
     LazyPiperVoiceBackend,
     ParlerSubprocessSynthesizer,
@@ -347,16 +348,39 @@ def _parse_translation_models(
     )
 
     if not raw:
-        return (
-            TranslationModelSettings(
-                provider="local_nllb",
-                model=legacy_model,
-                language_provider="nllb",
-                device=legacy_device,
-                max_new_tokens=legacy_max_new_tokens,
-                num_beams=legacy_num_beams,
-            ),
+        nllb = TranslationModelSettings(
+            provider="local_nllb",
+            model=legacy_model,
+            language_provider="nllb",
+            device=legacy_device,
+            max_new_tokens=legacy_max_new_tokens,
+            num_beams=legacy_num_beams,
         )
+
+        # A plain variable rather than the JSON list, so TranslateGemma
+        # can be switched on with one line. NLLB stays registered next
+        # to it, which is what lets it act as the fallback.
+        gemma_model = _value(
+            environment,
+            "MEDUNO_LOCAL_TRANSLATEGEMMA_MODEL",
+        )
+        if not gemma_model:
+            return (nllb,)
+
+        gemma = TranslationModelSettings(
+            provider="local_translategemma",
+            model=gemma_model,
+            language_provider="translategemma",
+            device=_value(
+                environment,
+                "MEDUNO_LOCAL_TRANSLATEGEMMA_DEVICE",
+                legacy_device,
+            ),
+            max_new_tokens=legacy_max_new_tokens,
+            num_beams=legacy_num_beams,
+            license="gemma",
+        )
+        return (gemma, nllb)
 
     try:
         decoded = json.loads(raw)
@@ -714,6 +738,14 @@ def _build_translation_backend(
 
     if settings.language_provider == "indictrans2":
         return LazyIndicTrans2Backend(
+            model_name=settings.model,
+            device=settings.device,
+            max_new_tokens=settings.max_new_tokens,
+            num_beams=settings.num_beams,
+        )
+
+    if settings.language_provider == "translategemma":
+        return LazyTranslateGemmaBackend(
             model_name=settings.model,
             device=settings.device,
             max_new_tokens=settings.max_new_tokens,

@@ -4,12 +4,14 @@ import asyncio
 import base64
 import binascii
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .audio_limits import MAX_AUDIO_EVENT_BYTES, MAX_AUDIO_EVENT_BASE64_CHARS
 from .contracts import RequestContext, VoiceChunk
+from .conversation_trace import record_turn
 from .events import (
     EventTransport,
     EventType,
@@ -199,6 +201,9 @@ class PipelineEventHandler:
             # left out: durations are not clinical content, but session
             # and participant ids are.
             self._log_stage_timings(event, envelope)
+            # Off unless MEDUNO_LANGFUSE_ENABLED is set; exports from a
+            # background thread and never raises into the turn.
+            record_turn(event, envelope)
 
             if streamed_chunks:
                 if last_chunk_envelope is None:
@@ -395,9 +400,12 @@ class PipelineEventHandler:
         if not isinstance(stages, Mapping):
             return
 
+        speech = getattr(pipeline, "speech", None)
+        translation = getattr(pipeline, "translation", None)
+
         LOGGER.info(
             "pipeline %s seq=%s asr=%sms translation=%sms "
-            "voice=%sms total=%sms delivered=%s",
+            "voice=%sms total=%sms delivered=%s translator=%s",
             event.direction,
             event.sequence,
             stages.get("asr"),
@@ -405,7 +413,22 @@ class PipelineEventHandler:
             stages.get("voice"),
             getattr(pipeline, "total_elapsed_ms", None),
             getattr(envelope, "deliverable", None),
+            getattr(translation, "provider", None),
         )
+
+        # What was said is patient health information, so it is only
+        # written to the log when explicitly switched on. It is what
+        # tells an ASR mistake apart from a translation mistake.
+        if os.getenv("MEDUNO_LOG_TRANSCRIPTS", "").strip().lower() in {
+            "1", "true", "yes", "on",
+        }:
+            LOGGER.info(
+                "transcript %s seq=%s heard=%r translated=%r",
+                event.direction,
+                event.sequence,
+                getattr(speech, "text", None),
+                getattr(translation, "text", None),
+            )
 
     @staticmethod
     def _latency_marks(

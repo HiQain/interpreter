@@ -48,6 +48,9 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* Phones: 100vh includes the browser's address bar, which pushes
+     the bottom of the page off screen. dvh is the visible height. */
+  height: 100dvh;
   min-height: 0;
 }
 
@@ -93,6 +96,8 @@ body {
   min-width: 0;
   padding: var(--gap);
   gap: var(--gap);
+  /* A form taller than a short screen scrolls instead of being cut. */
+  overflow-y: auto;
 }
 
 /* ------------------------------------------------------------ video */
@@ -367,6 +372,7 @@ body {
   margin: 0;
   font-size: 15px;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 /* Urdu and other right-to-left text must not inherit page direction. */
@@ -566,6 +572,9 @@ body {
   border: 0;
 }
 
+/* ------------------------------------------------------ responsive */
+
+/* Tablets and narrow windows: transcript moves under the video. */
 @media (max-width: 980px) {
   .app__body { flex-direction: column; }
 
@@ -574,7 +583,140 @@ body {
     border-left: none;
     border-top: 1px solid var(--border);
     max-height: 45vh;
+    max-height: 45dvh;
   }
 
   .video-area__local { width: 130px; }
+}
+
+/* Phones. The page scrolls as a whole instead of squeezing the video,
+   controls, settings and transcript into one screen. */
+@media (max-width: 640px) {
+  body { font-size: 14px; }
+
+  .app {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .app__body { flex: 1 0 auto; }
+
+  .app__header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+
+  .app__header .btn { padding: 7px 12px; }
+
+  /* Status chips stay on one line and scroll sideways. */
+  .app__header .status-row {
+    order: 3;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .app__header .status-row::-webkit-scrollbar { display: none; }
+
+  .app__header .status-row .chip { flex-shrink: 0; }
+
+  /* A long email in the header wraps instead of widening the page. */
+  .app__header > .chip {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .stage {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .video-area {
+    flex: 0 0 auto;
+    height: 58vh;
+    height: 58dvh;
+    min-height: 260px;
+    border-radius: var(--radius);
+  }
+
+  .video-area__local {
+    width: 92px;
+    right: 10px;
+    bottom: 10px;
+    aspect-ratio: 3 / 4;
+    border-radius: 10px;
+  }
+
+  .video-area__placeholder h2 { font-size: 16px; }
+
+  .overlay { padding: 12px; }
+  .call-card { padding: 22px 16px; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .controls .btn {
+    justify-content: center;
+    padding: 11px 10px;
+  }
+
+  /* End call / Leave is the last button: give it the full row. */
+  .controls .btn:last-child { grid-column: 1 / -1; }
+
+  .settings {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .settings .field { flex: 1 1 130px; }
+  .settings .field__control { min-width: 0; }
+  .settings > .btn { flex: 1 1 100%; justify-content: center; }
+  .latency { width: 100%; }
+
+  .panel {
+    max-height: none;
+    min-height: 240px;
+    flex: 1 0 auto;
+  }
+
+  .panel__header {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .panel__body {
+    max-height: 60vh;
+    max-height: 60dvh;
+    padding: 12px;
+  }
+
+  .lobby {
+    padding: 20px 16px;
+    border-radius: var(--radius);
+    margin: 8px auto auto;
+  }
+
+  .lobby h1 { font-size: 18px; }
+
+  /* iOS zooms into any input under 16px; keep the page still. */
+  .field__control,
+  .field select,
+  .field input { font-size: 16px; }
+
+  .field-row { flex-direction: column; gap: 0; }
+}
+
+/* Very small phones (iPhone SE and similar). */
+@media (max-width: 380px) {
+  .brand__sub { display: none; }
+  .controls .btn { padding: 10px 6px; font-size: 13px; }
 }

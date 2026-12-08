@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Generic, TypeVar
 
 from .cancellation import CancellationToken, PipelineCancelled
 
+
+LOGGER = logging.getLogger(__name__)
 
 EngineT = TypeVar("EngineT")
 ResultT = TypeVar("ResultT")
@@ -103,7 +106,7 @@ class ModelRouter(Generic[EngineT]):
 
         attempts: list[RouteAttempt] = []
 
-        for provider in ordered:
+        for position, provider in enumerate(ordered):
             if cancellation:
                 cancellation.raise_if_cancelled()
 
@@ -123,6 +126,21 @@ class ModelRouter(Generic[EngineT]):
                         error_type=type(error).__name__,
                         detail=str(error),
                     )
+                )
+                # Without this a fallback is invisible: the turn still
+                # succeeds, just on a different model than intended.
+                remaining = ordered[position + 1:]
+                LOGGER.warning(
+                    "%s provider %s failed with %s: %s%s",
+                    self.stage,
+                    provider,
+                    type(error).__name__,
+                    str(error)[:200],
+                    (
+                        f"; falling back to {remaining[0]}"
+                        if remaining
+                        else "; no fallback left"
+                    ),
                 )
 
         raise RouteFailed(self.stage, attempts)

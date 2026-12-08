@@ -783,6 +783,191 @@ class LazyIndicTrans2Backend:
         return str(translations[0]).strip()
 
 
+def _default_translategemma_loader(
+    model_name: str,
+    device: str,
+):
+    try:
+        import torch
+        import transformers
+        from transformers import (
+            AutoModelForImageTextToText,
+            AutoProcessor,
+        )
+    except ImportError as error:
+        raise ModelDependencyError(
+            "Local TranslateGemma requires torch and a transformers "
+            "release with Gemma 3 support"
+        ) from error
+
+    # bfloat16 halves the memory of float32 with none of float16's
+    # overflow risk; CPU stays float32 because bfloat16 matmuls there
+    # are slow.
+    dtype = (
+        torch.bfloat16
+        if str(device).startswith("cuda")
+        else torch.float32
+    )
+
+    # transformers renamed torch_dtype to dtype; passing the old name
+    # to a release that only knows the new one is silently ignored and
+    # loads float32, which doubles memory and latency.
+    major, minor = (
+        int(part)
+        for part in transformers.__version__.split(".")[:2]
+    )
+    dtype_argument = (
+        "dtype"
+        if (major, minor) >= (4, 56)
+        else "torch_dtype"
+    )
+
+    processor = AutoProcessor.from_pretrained(model_name)
+    model = AutoModelForImageTextToText.from_pretrained(
+        model_name,
+        **{dtype_argument: dtype},
+    )
+    model.to(device)
+    model.eval()
+
+    return torch, processor, model
+
+
+class LazyTranslateGemmaBackend:
+    """Google's TranslateGemma, a Gemma 3 model tuned only to translate.
+
+    It is a decoder-only language model rather than an encoder-decoder
+    like NLLB, so the request goes through the model's own chat template,
+    which carries the language pair as structured fields instead of as
+    a prompt the model could misread.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_name: str,
+        device: str = "cpu",
+        max_new_tokens: int = 64,
+        num_beams: int = 1,
+        runtime_loader: Callable | None = None,
+    ):
+        if not str(model_name).strip():
+            raise ValueError(
+                "model_name cannot be empty"
+            )
+        if max_new_tokens <= 0:
+            raise ValueError(
+                "max_new_tokens must be positive"
+            )
+        if num_beams <= 0:
+            raise ValueError(
+                "num_beams must be positive"
+            )
+
+        self.model_name = model_name
+        self.device = device
+        self.max_new_tokens = max_new_tokens
+        self.num_beams = num_beams
+
+        loader = (
+            runtime_loader
+            or _default_translategemma_loader
+        )
+
+        self.resource = LazyResource(
+            lambda: loader(model_name, device),
+            resource_name=(
+                f"TranslateGemma model {model_name}"
+            ),
+        )
+        self._inference_lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        return self.resource.loaded
+
+    def __call__(
+        self,
+        *,
+        text: str,
+        source_language: str,
+        target_language: str,
+    ) -> str:
+        text = str(text or "").strip()
+        if not text:
+            return ""
+
+        torch, processor, model = self.resource.get()
+
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "source_lang_code": source_language,
+                        "target_lang_code": target_language,
+                        "text": text,
+                    }
+                ],
+            }
+        ]
+
+        with self._inference_lock:
+            inputs = processor.apply_chat_template(
+                messages,
+                tokenize=True,
+                add_generation_prompt=True,
+                return_dict=True,
+                return_tensors="pt",
+            )
+            if hasattr(inputs, "to"):
+                inputs = inputs.to(self.device)
+
+            prompt_length = _input_token_count(inputs)
+
+            # The budget follows the text being translated, not the
+            # chat template wrapped around it, or every short turn
+            # would be allowed a long answer.
+            text_tokens = _input_token_count(
+                processor.tokenizer(text)
+            )
+
+            inference_context = getattr(
+                torch,
+                "inference_mode",
+                nullcontext,
+            )
+
+            with inference_context():
+                generated = model.generate(
+                    **inputs,
+                    max_new_tokens=translation_token_budget(
+                        text_tokens,
+                        minimum=self.max_new_tokens,
+                    ),
+                    num_beams=self.num_beams,
+                    do_sample=False,
+                )
+
+            decoded = processor.decode(
+                generated[0][prompt_length:],
+                skip_special_tokens=True,
+            )
+
+        translated = str(decoded or "").strip()
+
+        # An empty answer to non-empty speech is a failure, not a
+        # translation. Raising lets the router hand the turn to the
+        # fallback model instead of silently dropping what was said.
+        if not translated:
+            raise ModelInferenceError(
+                "TranslateGemma returned an empty translation"
+            )
+
+        return translated
+
+
 def _default_piper_loader(
     model_path: str,
     config_path: str | None,

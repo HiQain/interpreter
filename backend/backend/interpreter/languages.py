@@ -144,12 +144,12 @@ DEFAULT_LANGUAGES = (
     LanguageSpec(
         "en", "English", "en", "eng_Latn",
         ("eng", "en-us", "en-gb"),
-        {"indictrans2": "eng_Latn"},
+        {"indictrans2": "eng_Latn", "translategemma": "en"},
     ),
     LanguageSpec(
         "ur", "Urdu", "ur", "urd_Arab",
         ("urd", "ur-pk"),
-        {"indictrans2": "urd_Arab"},
+        {"indictrans2": "urd_Arab", "translategemma": "ur"},
     ),
     LanguageSpec(
         "es", "Spanish", "es", "spa_Latn",
